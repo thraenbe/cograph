@@ -98,7 +98,10 @@ suite('ci fetch: ensureCommits on real remotes', function () {
     // The whole history is here. Git 2.56.1 may still call the repository shallow: it keeps the root `lone` in .git/shallow.
     assert.strictEqual(count(repo, tip), 103, 'all of main came');
     assert.strictEqual(count(repo, lone), 1);
-    assert.ok(fetchesOf(rec.calls).filter(a => a.some(x => x.startsWith('--deepen='))).length <= 2, 'it stops when the history does, not after eight rounds');
+    // Two rounds bring it (32, then 128). Where git keeps the repository shallow after that (2.56.1), a third finds nothing and ends it.
+    const deepens = fetchesOf(rec.calls).filter(a => a.some(x => x.startsWith('--deepen='))).length;
+    const boundary = fs.existsSync(path.join(repo, '.git', 'shallow')) ? fs.readFileSync(path.join(repo, '.git', 'shallow'), 'utf8').trim().split('\n').map(id => `${id.slice(0, 7)}:${sh(repo, ['cat-file', '-p', id]).split('\n').filter(l => l.startsWith('parent ')).length}`).join(',') : 'none';
+    assert.ok(deepens <= 3, `it stops when the history does, not after eight rounds: ${deepens} deepens, shallow boundary (id:parents) ${boundary}`);
     assert.ok(logged.some(l => l.includes('no merge base')), logged.join('|'));
   });
 
@@ -116,21 +119,30 @@ suite('ci fetch: ensureCommits on real remotes', function () {
     assert.strictEqual(fetchesOf(rec.calls).filter(a => a.some(x => x.startsWith('--deepen='))).length, 0);
   });
 
-  test('a shallow boundary whose parents are all here is the end of the history: no deepening (git 2.56.1)', async () => {
-    sh(origin.work, ['switch', '--quiet', '--orphan', 'island']);
-    const lone = commit(origin.work, { 'lone.py': 'def l():\n    pass\n' }, 'island');
+  test('REGRESSION: a boundary commit whose parent is here but grafted away still deepens, and the merge base comes', async () => {
+    // A pull request of one commit on the target tip, fetched at depth 1 into a complete clone of main:
+    // .git/shallow lists the head, whose parent (the tip) is here, but git hides the link until a deepen.
+    sh(origin.work, ['switch', '--quiet', '-c', 'one', tip]);
+    const one = commit(origin.work, { 'one.py': 'def one():\n    pass\n' }, 'one');
     sh(origin.work, ['switch', '--quiet', 'main']);
-    push(origin, 'island');
-    const merge = sh(origin.work, ['commit-tree', `${lone}^{tree}`, '-p', tip, '-p', lone, '-m', 'merge']);
-    push(origin, `${merge}:refs/pull/1/merge`);
-    const repo = clone(root, origin, '--no-single-branch');
-    sh(repo, ['fetch', '--quiet', '--no-tags', 'origin', 'refs/pull/1/merge']);
-    // What git 2.56.1 can leave: the whole history, and the checkout's merge commit still listed as shallow.
-    fs.writeFileSync(path.join(repo, '.git', 'shallow'), `${merge}\n`);
+    push(origin, 'one');
+    const repo = clone(root, origin);
+    sh(repo, ['fetch', '--quiet', '--no-tags', '--depth=1', 'origin', 'refs/heads/one']);
     assert.ok(isShallow(repo));
-    const { done, rec } = run(repo, { head: lone, headRef: 'island' });
-    assert.deepStrictEqual(await done, { head: lone, mergeBase: null, targetTip: tip });
-    assert.strictEqual(fetchesOf(rec.calls).filter(a => a.some(x => x.startsWith('--deepen='))).length, 0);
+    const { done } = run(repo, { head: one, headRef: 'one' });
+    assert.deepStrictEqual(await done, { head: one, mergeBase: tip, targetTip: tip });
+  });
+
+  test('a deepen that moves nothing ends the deepening: one round, not eight', async () => {
+    const repo = mergeCheckout(root, origin, head, tip);
+    const rec = recorded();
+    // A server that answers every deepen and sends nothing: the boundary stays where it is.
+    const still: Exec = (command, args, cwd, opts) => args.some(a => a.startsWith('--deepen=')) ? Promise.resolve({ code: 0, stdout: '', stderr: '', notFound: false }) : rec.exec(command, args, cwd, opts);
+    const calls: string[][] = [];
+    const exec: Exec = (command, args, cwd, opts) => { calls.push(args); return still(command, args, cwd, opts); };
+    const res = await ensureCommits({ repoRoot: repo, head, base: tip, baseRef: 'main', headRef: 'feature', exec });
+    assert.deepStrictEqual(res, { head, mergeBase: null, targetTip: tip });
+    assert.strictEqual(fetchesOf(calls).filter(a => a.some(x => x.startsWith('--deepen='))).length, 1);
   });
 
   test('a boundary commit with a parent that is not here: deepening goes on', async () => {

@@ -95,30 +95,41 @@ async function isShallow(ctx: Ctx): Promise<boolean> {
   return (await ctx.run(['rev-parse', '--is-shallow-repository'])).stdout.trim() === 'true';
 }
 
+/** The commits on the shallow boundary, sorted; [] when the file cannot be read. */
+async function shallowBoundary(ctx: Ctx): Promise<string[]> {
+  const file = (await ctx.run(['rev-parse', '--git-path', 'shallow'])).stdout.trim();
+  try {
+    return fs.readFileSync(path.resolve(ctx.root, file), 'utf8').split('\n').map(l => l.trim()).filter(l => FULL_ID.test(l)).sort();
+  } catch {
+    return [];
+  }
+}
+
 /**
- * Nothing more can come by deepening: the repository is not shallow, or every parent of every commit
- * on its shallow boundary is already here (a root has none). Git 2.56.1, on the GitHub runners, keeps
- * boundary commits in .git/shallow after the history behind them came, so a shallow flag alone would
- * deepen to the last round.
+ * Nothing more can come by deepening: the repository is not shallow, or every commit on its shallow
+ * boundary is a root (its own object names no parent). A boundary commit with a parent says nothing,
+ * even when that parent is here: git hides the link until a deepen lifts it, so only a deepen can tell
+ * (see `reach`).
  */
 async function historyEnded(ctx: Ctx): Promise<boolean> {
   if (!await isShallow(ctx)) { return true; }
-  const file = (await ctx.run(['rev-parse', '--git-path', 'shallow'])).stdout.trim();
-  let boundary: string[];
-  try {
-    boundary = fs.readFileSync(path.resolve(ctx.root, file), 'utf8').split('\n').map(l => l.trim()).filter(l => FULL_ID.test(l));
-  } catch {
-    return false;
-  }
+  const boundary = await shallowBoundary(ctx);
   if (boundary.length === 0) { return false; }
   // The commits' own objects name their parents, which the shallow graft hides from rev-list.
   const raw = await ctx.run(['cat-file', '--batch'], { stdin: `${boundary.join('\n')}\n` });
-  if (raw.code !== 0) { return false; }
-  const parents = [...new Set([...raw.stdout.matchAll(/^parent ([0-9a-f]{40,64})$/gm)].map(m => m[1]))];
-  if (parents.length === 0) { return true; }
   // A message line that happens to read `parent <id>` only costs one more round.
-  const have = await ctx.run(['cat-file', '--batch'], { stdin: `${parents.join('\n')}\n` });
-  return have.code === 0 && !/ missing$/m.test(have.stdout);
+  return raw.code === 0 && !/^parent [0-9a-f]{40,64}$/m.test(raw.stdout);
+}
+
+/**
+ * How far the history reaches now: the commits the two sides reach, and the boundary. A deepen that
+ * leaves both as they were brought nothing, and the next would not either. Git 2.56.1, on the GitHub
+ * runners, keeps a repository shallow after its whole history came, so the shallow flag alone would
+ * deepen to the last round.
+ */
+async function reach(ctx: Ctx, head: string, base: string): Promise<string> {
+  const count = (await ctx.run(['rev-list', '--count', head, base])).stdout.trim();
+  return `${count} ${(await shallowBoundary(ctx)).join(' ')}`;
 }
 
 /** `--depth=1`, unless this is a complete clone. A repository with no commit yet (`git init`, then fetch) is not one. */
@@ -183,8 +194,11 @@ async function findMergeBase(ctx: Ctx, head: string, base: string, branches: Arr
   let step = FIRST_DEEPEN;
   let found = await mergeBaseOf(ctx, head, base);
   for (let round = 0; !found && round < DEEPEN_ROUNDS; round++) {
-    if (Date.now() >= ctx.deadline || await historyEnded(ctx) || !await deepen(ctx, step, [head, base], branches)) { break; }
+    if (Date.now() >= ctx.deadline || await historyEnded(ctx)) { break; }
+    const before = await reach(ctx, head, base);
+    if (!await deepen(ctx, step, [head, base], branches)) { break; }
     found = await mergeBaseOf(ctx, head, base);
+    if (!found && await reach(ctx, head, base) === before) { break; }
     step *= 4;
   }
   return found;

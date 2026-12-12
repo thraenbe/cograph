@@ -960,6 +960,7 @@ function renderElements(elements, positionHints = new Map()) {
   applySameFileEdges();
   if (typeof applyFnNames === 'function') { applyFnNames(); }
   if (typeof pinnedCardsAfterRender === 'function') { pinnedCardsAfterRender(); }   // P4: drop pins whose node is gone
+  if (typeof updateSearchCount === 'function') { updateSearchCount(visibleSet); }
   refreshHoverFocus();
   if (typeof perfMeasure === 'function') { perfMeasure('renderElements', 'render:start'); }
 }

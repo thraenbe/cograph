@@ -1034,6 +1034,17 @@ suite('search box UX', () => {
     assert.ok(bar().classList.contains('search-container--none'), 'the bar border turns to the error colour');
   });
 
+  test('every re-render refreshes the match count from the nodes it drew', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fsMod = require('fs');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const path = require('path');
+    const src = fsMod.readFileSync(path.resolve(__dirname, '../../../src/webview/rendering.js'), 'utf8');
+    const render = /function renderElements[\s\S]*?\n\}/.exec(src)![0];
+    assert.ok(render.includes('updateSearchCount(visibleSet)'),
+      'Detail, Show Libraries, drill-down and graph patches re-render without the filter pass');
+  });
+
   test('typing marks the bar as holding a query before any filter pass ran', () => {
     searchEl().value = 'a';
     searchEl().dispatchEvent(new dom.window.Event('input', { bubbles: true }));

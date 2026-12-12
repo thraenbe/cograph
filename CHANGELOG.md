@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the workspace once instead of showing edges from the previous analyzers.
 
 ### Fixed
+- The search match count updates when the graph redraws (Detail slider, Show Libraries, drill-down).
 - **One broken Python file no longer takes Python out of the graph.** The Python analyzer caught
   only syntax errors, so deep code that exhausts the parser, such as a very long sum, or a listed
   file that had gone, ended the whole run with no output. It now skips that file and goes on.

@@ -28,7 +28,7 @@ function fcBasename(fp) {
 
 const FC_EXT_LANG = {
   '.py': 'python',
-  '.ts': 'typescript', '.tsx': 'typescript',
+  '.ts': 'typescript', '.tsx': 'typescript', '.mts': 'typescript', '.cts': 'typescript',
   '.js': 'javascript', '.jsx': 'javascript', '.mjs': 'javascript', '.cjs': 'javascript',
   '.java': 'java',
   '.c': 'c',

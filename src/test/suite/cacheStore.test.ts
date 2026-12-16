@@ -90,14 +90,14 @@ suite('cacheStore', () => {
     assert.strictEqual(loadCache(tmp, structure), null);
   });
 
-  test('a cache from the previous analyzers (schema 1) → null, so the workspace is analysed again', () => {
+  test('a cache from before .mts/.cts support (schema 2) is discarded', () => {
     const structure = setupRepo();
     fs.mkdirSync(path.join(tmp, '.cograph'), { recursive: true });
     fs.writeFileSync(
       path.join(tmp, '.cograph', 'graph-cache.json'),
-      JSON.stringify({ schemaVersion: 1, savedAt: '', manifest: {}, graph: { nodes: [{ id: 'x' }], edges: [] } }),
+      JSON.stringify({ schemaVersion: 2, savedAt: '', manifest: {}, graph: { nodes: [{ id: 'x' }], edges: [] } }),
     );
-    assert.ok(SCHEMA_VERSION >= 2);
+    assert.ok(SCHEMA_VERSION >= 3);
     assert.strictEqual(loadCache(tmp, structure), null);
   });
 

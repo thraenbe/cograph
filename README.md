@@ -122,7 +122,7 @@ Nothing is pushed, created or commented on GitHub without a VS Code confirmation
 
 - VS Code 1.75+
 - **Python projects:** Python 3.x available (via `python3`, a virtual environment, or the VS Code Python extension)
-- **TypeScript / JavaScript projects:** Node.js — no additional configuration needed. `.vue` and `.svelte` single-file components are analyzed through their `<script>` blocks (`lang="ts"` goes to the TypeScript analyzer, plain JavaScript to the JavaScript one) and inherit the TypeScript / JavaScript colour
+- **TypeScript / JavaScript projects:** Node.js — no additional configuration needed. TypeScript covers `.ts`, `.tsx`, `.mts` and `.cts`. `.vue` and `.svelte` single-file components are analyzed through their `<script>` blocks (`lang="ts"` goes to the TypeScript analyzer, plain JavaScript to the JavaScript one) and inherit the TypeScript / JavaScript colour
 - **Java projects:** no extra runtime — the analyzer ships with a pure-JS parser
 - **C and C++ projects:** no extra runtime — the analyzers ship with tree-sitter WebAssembly grammars
 - **Pull requests in the sidebar (optional):** the [GitHub CLI](https://cli.github.com/) (`gh`), signed in with `gh auth login`

@@ -1,6 +1,7 @@
 // tsJsAnalyzer.js — the analyzer core shared by analyze_ts.js and analyze_js.js.
 'use strict';
 
+const path = require('path');
 const { createNarrower, withStats, resolveThisCall, nearestConstructors } = require('./narrowCalls.js');
 // Bare specifier so esbuild can inline it into the packaged bundle (dev runs
 // resolve it from the repo's node_modules via normal module resolution).
@@ -188,6 +189,63 @@ function collectImportMap(sourceFile, options) {
   return importMap;
 }
 
+const TS_SOURCE_EXTENSIONS = new Map([
+  ['.mjs', ['.mts']], ['.cjs', ['.cts']], ['.js', ['.ts', '.tsx']],
+]);
+
+/** Resolve emitted extensions within the analyzed file set, even for source-only PR trees. */
+function collectRelativeImports(sourceFile, filesByPath) {
+  const bindings = new Map();
+  if (!filesByPath) return bindings;
+
+  for (const statement of sourceFile.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    const clause = statement.importClause;
+    if (!clause || clause.isTypeOnly) continue;
+    const spec = statement.moduleSpecifier.text;
+    if (!spec.startsWith('./') && !spec.startsWith('../')) continue;
+    const ext = path.extname(spec);
+    const sourceExtensions = TS_SOURCE_EXTENSIONS.get(ext);
+    if (!sourceExtensions) continue;
+    const stem = path.resolve(path.dirname(sourceFile.fileName), spec.slice(0, -ext.length));
+    const file = sourceExtensions.map(suffix => filesByPath.get(stem + suffix)).find(Boolean);
+    if (!file) continue;
+
+    if (clause.name) bindings.set(clause.name.text, { file, name: 'default' });
+    const named = clause.namedBindings;
+    if (!named) continue;
+    if (ts.isNamespaceImport(named)) {
+      bindings.set(named.name.text, { file, name: null });
+    } else {
+      for (const element of named.elements) {
+        if (!element.isTypeOnly) {
+          bindings.set(element.name.text, { file, name: (element.propertyName ?? element.name).text });
+        }
+      }
+    }
+  }
+  return bindings;
+}
+
+/** Local names exported under a different name. Re-exports from other modules are not followed. */
+function exportAliases(file, options) {
+  const aliases = new Map();
+  for (const statement of parse(file, options)?.statements ?? []) {
+    if (ts.isFunctionDeclaration(statement) && statement.name &&
+        statement.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.DefaultKeyword)) {
+      aliases.set('default', statement.name.text);
+    } else if (ts.isExportAssignment(statement) && !statement.isExportEquals && ts.isIdentifier(statement.expression)) {
+      aliases.set('default', statement.expression.text);
+    } else if (ts.isExportDeclaration(statement) && !statement.isTypeOnly && !statement.moduleSpecifier &&
+               statement.exportClause && ts.isNamedExports(statement.exportClause)) {
+      for (const element of statement.exportClause.elements) {
+        if (!element.isTypeOnly && element.propertyName) aliases.set(element.name.text, element.propertyName.text);
+      }
+    }
+  }
+  return aliases;
+}
+
 /**
  * Names bound inside a function: its parameters and those of nested functions, and
  * its variable declarations (binding patterns included). Scope-blind on purpose: it
@@ -238,6 +296,16 @@ function collectCalls(files, definitions, root, options) {
     if (!nameToIds[defn.name]) nameToIds[defn.name] = [];
     nameToIds[defn.name].push(qid);
   }
+  const filesByPath = language === 'typescript' ? new Map(files.map(file => [path.resolve(file), file])) : null;
+  const aliasesByFile = new Map();
+
+  function importedTargets(binding, name) {
+    const direct = (nameToIds[name] ?? []).filter(id => definitions[id].file === binding.file);
+    if (direct.length) return direct;
+    if (!aliasesByFile.has(binding.file)) aliasesByFile.set(binding.file, exportAliases(binding.file, options));
+    const localName = aliasesByFile.get(binding.file).get(name);
+    return localName ? (nameToIds[localName] ?? []).filter(id => definitions[id].file === binding.file) : [];
+  }
 
   const edges = [];
   const seenEdges = new Set();
@@ -275,6 +343,7 @@ function collectCalls(files, definitions, root, options) {
     if (!sourceFile) { notParsed.add(filepath); continue; }
 
     const importMap = collectImportMap(sourceFile, options);
+    const relativeImports = collectRelativeImports(sourceFile, filesByPath);
 
     function visitFunc(funcNode, callerId) {
       let locals = null;
@@ -297,19 +366,27 @@ function collectCalls(files, definitions, root, options) {
             const callee = node.expression;
             let calleeName = null;
             let viaThis = false;
+            let imported = null;
             if (ts.isIdentifier(callee)) {
               // N7: `priceOf(i)` where priceOf is a parameter or a local value calls that value.
               calleeName = valueNames().has(callee.text) ? null : callee.text;
+              if (calleeName) imported = relativeImports.get(calleeName);
             } else if (ts.isPropertyAccessExpression(callee) &&
                        callee.expression.kind === ts.SyntaxKind.ThisKeyword) {
               // `this` is a ThisKeyword token, never an Identifier.
               calleeName = callee.name.text;
               viaThis = true;
+            } else if (relativeImports.size && ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression)) {
+              const binding = relativeImports.get(callee.expression.text);
+              if (binding?.name === null && !valueNames().has(callee.expression.text)) {
+                imported = binding;
+                calleeName = callee.name.text;
+              }
             }
-            if (calleeName && nameToIds[calleeName]) {
-              const targets = viaThis
-                ? resolveThisCall(nameToIds[calleeName], definitions[callerId], definitions, narrower.narrow, filepath)
-                : narrower.narrow(nameToIds[calleeName], filepath);
+            if (calleeName && (imported || nameToIds[calleeName])) {
+              const targets = imported ? importedTargets(imported, imported.name ?? calleeName)
+                : viaThis ? resolveThisCall(nameToIds[calleeName], definitions[callerId], definitions, narrower.narrow, filepath)
+                  : narrower.narrow(nameToIds[calleeName], filepath);
               for (const calleeId of targets) {
                 const key = `${callerId}|${calleeId}`;
                 if (!seenEdges.has(key) && callerId !== calleeId) {

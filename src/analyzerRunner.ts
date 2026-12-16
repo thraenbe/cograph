@@ -5,7 +5,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { walkProjectFiles } from './projectScope';
-import { listProjectSourceFiles, isSfcFileName } from './structureScanner';
+import { listProjectSourceFiles, sourceLanguage } from './structureScanner';
 import { ANALYZER_SCRIPTS, analyzerScriptPath, listableFiles, mergeResults, probePython, spawnAnalyzer } from './analyzerSpawn';
 import type { AnalyzerResult } from './analyzerSpawn';
 
@@ -15,12 +15,6 @@ export { MAX_OUTPUT_BYTES, ANALYSIS_TIMEOUT_MS } from './analyzerSpawn';
 export const MAX_ANALYSIS_RETRIES = 3;
 /** Backoff before each retry (indexed by attempt). */
 export const RETRY_BACKOFF_MS = [800, 1500, 3000];
-
-/** Source extensions any analyzer can handle — used by the readiness probe. */
-const SOURCE_EXTS = new Set([
-  '.py', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.java', '.c',
-  '.cpp', '.cc', '.cxx', '.c++', '.hpp', '.hh', '.hxx', '.h++', '.h',
-]);
 
 export type { AnalyzerStatus, AnalyzerResult } from './analyzerSpawn';
 
@@ -222,9 +216,7 @@ export class AnalyzerRunner {
   countCandidateSourceFiles(root: string, cap = 1): number {
     let count = 0;
     walkProjectFiles(root, (_file, name) => {
-      const dot = name.lastIndexOf('.');
-      // Components (.vue/.svelte, any case): their <script> block goes to the TS/JS analyzer.
-      if ((dot >= 0 && SOURCE_EXTS.has(name.slice(dot))) || isSfcFileName(name)) { count++; }
+      if (sourceLanguage(name)) { count++; }
       return count < cap;
     });
     return count;

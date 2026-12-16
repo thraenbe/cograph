@@ -43,7 +43,7 @@ export interface StructureTree {
 
 const EXT_LANGUAGE: Record<string, StructureLanguage> = {
   '.py': 'python',
-  '.ts': 'typescript', '.tsx': 'typescript',
+  '.ts': 'typescript', '.tsx': 'typescript', '.mts': 'typescript', '.cts': 'typescript',
   '.js': 'javascript', '.jsx': 'javascript', '.mjs': 'javascript', '.cjs': 'javascript',
   '.java': 'java',
   '.c': 'c',
@@ -73,8 +73,8 @@ export function isSfcFileName(name: string): boolean {
   return dot >= 0 && SFC_EXTS.has(name.slice(dot).toLowerCase());
 }
 
-function languageOf(name: string): StructureLanguage | null {
-  if (name.endsWith('.d.ts')) { return null; } // declaration files aren't analyzed
+export function sourceLanguage(name: string): StructureLanguage | null {
+  if (/\.d\.[mc]?ts$/.test(name)) { return null; } // declaration files aren't analyzed
   const dot = name.lastIndexOf('.');
   if (dot < 0) { return null; }
   const ext = name.slice(dot);
@@ -96,14 +96,14 @@ export function isAnalyzablePath(relPath: string): boolean {
   const segs = splitSegments(relPath);
   if (segs.length === 0) { return false; }
   const name = segs[segs.length - 1];
-  return languageOf(name) !== null && !segs.slice(0, -1).some(isAlwaysSkippedDir);
+  return sourceLanguage(name) !== null && !segs.slice(0, -1).some(isAlwaysSkippedDir);
 }
 
 /** Every supported source file of the project under `root` (parse-free), by projectScope's rule. */
 export function listProjectSourceFiles(root: string, list: GitLister = gitLsFiles): StructureFile[] {
   const files: StructureFile[] = [];
   walkProjectFiles(root, (file, name) => {
-    const language = languageOf(name);
+    const language = sourceLanguage(name);
     if (language) { files.push({ path: file, language }); }
   }, list);
   return files;

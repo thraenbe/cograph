@@ -46,7 +46,7 @@ export const DEFAULT_BUDGET: TreeBudget = { maxTrees: 6, maxBytes: 400 * 1024 * 
 export const MAX_TREE_FILES = 50_000;
 const MARKER = '.cograph-tree.json';
 /** Bumped when a copy's contents change meaning: a marker of any other format is not reused. */
-const TREE_FORMAT = 3;
+const TREE_FORMAT = 4;
 
 export interface HeadTreeDeps {
   /** Top level of the user's repository. */

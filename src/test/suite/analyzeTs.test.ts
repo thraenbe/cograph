@@ -75,6 +75,40 @@ suite('collectTsFiles', () => {
     );
   });
 
+  test('includes .mts and .cts files, excludes their declaration files', () => {
+    for (const name of ['mod.mts', 'common.cts', 'types.d.mts', 'types.d.cts']) {
+      fs.writeFileSync(path.join(tmpDir, 'src', name), '');
+    }
+    const names = (collectTsFiles(tmpDir) as string[]).map(f => path.basename(f));
+    assert.ok(names.includes('mod.mts'));
+    assert.ok(names.includes('common.cts'));
+    assert.ok(!names.some(n => n.startsWith('types.d.')), 'declaration files stay out');
+  });
+
+  test('links calls to the TypeScript source of .mjs, .cjs and .js imports', () => {
+    const dir = path.join(tmpDir, 'linked');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'config.mts'), 'export function loadConfig<T>(value: T): T { return value; }\n');
+    fs.writeFileSync(path.join(dir, 'paths.cts'), 'export function rootDir(): string { return "/"; }\n');
+    fs.writeFileSync(path.join(dir, 'other.mts'), 'export function loadConfig() {}\n');
+    fs.writeFileSync(path.join(dir, 'view.tsx'), 'export default function renderView() {}\n');
+    fs.writeFileSync(path.join(dir, 'flags.ts'), 'export function readFlags() {}\n');
+    fs.writeFileSync(path.join(dir, 'flags.tsx'), 'export function readFlags() {}\n');
+    fs.writeFileSync(path.join(dir, 'main.ts'),
+      "import { loadConfig as load } from './config.mjs';\nimport * as paths from './paths.cjs';\n" +
+      "import render from './view.js';\nimport { readFlags } from './flags.js';\n" +
+      'export function start() { load(paths.rootDir()); render(); readFlags(); }\n');
+    const files: string[] = collectTsFiles(dir);
+    const definitions = collectDefinitions(files);
+    const { edges } = collectCalls(files, definitions, dir);
+    const links = edges.map((e: { source: string; target: string }) =>
+      `${definitions[e.source].name}>${path.basename(definitions[e.target].file)}:${definitions[e.target].name}`).sort();
+    assert.deepStrictEqual(links, [
+      'start>config.mts:loadConfig', 'start>flags.ts:readFlags',
+      'start>paths.cts:rootDir', 'start>view.tsx:renderView',
+    ]);
+  });
+
   test('excludes node_modules/ directory', () => {
     const files: string[] = collectTsFiles(tmpDir);
     assert.ok(

@@ -6,7 +6,7 @@ export { MAX_OUTPUT_BYTES, ANALYSIS_TIMEOUT_MS } from './analyzerRunner';
 
 import { GitService } from './gitService';
 import { AnalyzerRunner, type AnalyzerRunMeta } from './analyzerRunner';
-import { scanStructure, isSfcFileName, type StructureTree } from './structureScanner';
+import { scanStructure, sourceLanguage, type StructureTree } from './structureScanner';
 import { mergeGraph } from './graphMerge';
 import { loadCache, scheduleCacheWrite, type CacheLoadResult } from './cacheStore';
 import { WebviewReadyGate } from './webviewReadyGate';
@@ -255,25 +255,7 @@ export class GraphProvider {
     const saveListener = this.readOnly ? { dispose: () => undefined } : vscode.workspace.onDidSaveTextDocument(doc => {
       if (vscode.workspace.getWorkspaceFolder(doc.uri)) {
         scheduleRefresh();
-        if (doc.uri.fsPath.endsWith('.py') ||
-            doc.uri.fsPath.endsWith('.ts') ||
-            doc.uri.fsPath.endsWith('.tsx') ||
-            doc.uri.fsPath.endsWith('.js') ||
-            doc.uri.fsPath.endsWith('.jsx') ||
-            doc.uri.fsPath.endsWith('.mjs') ||
-            doc.uri.fsPath.endsWith('.cjs') ||
-            isSfcFileName(doc.uri.fsPath) ||
-            doc.uri.fsPath.endsWith('.java') ||
-            doc.uri.fsPath.endsWith('.c') ||
-            doc.uri.fsPath.endsWith('.cpp') ||
-            doc.uri.fsPath.endsWith('.cc') ||
-            doc.uri.fsPath.endsWith('.cxx') ||
-            doc.uri.fsPath.endsWith('.c++') ||
-            doc.uri.fsPath.endsWith('.hpp') ||
-            doc.uri.fsPath.endsWith('.hh') ||
-            doc.uri.fsPath.endsWith('.hxx') ||
-            doc.uri.fsPath.endsWith('.h++') ||
-            doc.uri.fsPath.endsWith('.h')) {
+        if (sourceLanguage(path.basename(doc.uri.fsPath))) {
           if (this.skeletonActive) {
             // Large repo: re-parse only the saved file instead of the whole repo.
             this.scheduleIncrementalReparse(workspaceRoot, doc.uri.fsPath);

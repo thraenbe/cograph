@@ -29,6 +29,8 @@ const GIT_ID = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x', GIT_COMMITTER_NA
 const BASE_FILES: Record<string, string> = {
   'src/app.ts': 'import { helper } from "./util";\nexport function main() { helper(); other(); }\nexport function other() {}\n',
   'src/util.ts': 'export function helper() { return 1; }\n',
+  'src/entry.mts': 'import { load } from "./loader.cjs";\nexport function entry() { load(); }\n',
+  'src/loader.cts': 'export function load() {}\n',
   'web/page.js': 'function render() { paint(); }\nfunction paint() {}\nmodule.exports = { render };\n',
   'py/tool.py': 'def run():\n    step()\n\ndef step():\n    pass\n',
   'java/App.java': 'public class App {\n  public void start() { work(); }\n  void work() {}\n}\n',
@@ -38,6 +40,8 @@ const BASE_FILES: Record<string, string> = {
   'package.json': '{ "name": "demo", "workspaces": ["packages/*"] }\n',
   'tsconfig.json': '{ "compilerOptions": { "paths": { "@u/*": ["src/*"] } } }\n',
   'types/api.d.ts': 'export declare function x(): void;\n',
+  'types/api.d.mts': 'export declare function x(): void;\n',
+  'types/api.d.cts': 'export declare function x(): void;\n',
   'build/gen.ts': 'export function generated() {}\n',
 };
 
@@ -174,9 +178,9 @@ suite('vcs engine — headTree on a real repository (no network)', () => {
     const walk = (d: string) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) { walk(p); } else { copied.push(relPath(tree.dir, p) as string); } } };
     walk(tree.dir);
     assert.deepStrictEqual(copied.filter(p => !p.startsWith('.')).sort(),
-      ['build/gen.ts', 'cpp/lib.h', 'cpp/main.cpp', 'java/App.java', 'py/tool.py', 'src/app.ts', 'src/new.ts', 'src/util.ts'],
-      'the PR head: new.ts present, page.js gone, no README / package.json / d.ts; build/gen.ts stays because the commit tracks it');
-    assert.strictEqual(tree.files, 8);
+      ['build/gen.ts', 'cpp/lib.h', 'cpp/main.cpp', 'java/App.java', 'py/tool.py', 'src/app.ts', 'src/entry.mts', 'src/loader.cts', 'src/new.ts', 'src/util.ts'],
+      'the PR head includes source files and tracked build/gen.ts; declarations stay out');
+    assert.strictEqual(tree.files, 10);
     assert.ok(tree.bytes > 0);
     assert.strictEqual(fs.readFileSync(path.join(tree.dir, 'src/util.ts'), 'utf8').includes('extra()'), true, 'the head\'s content, not the checkout\'s');
     assert.strictEqual(fs.statSync(path.join(repos.work, '.git', 'index')).mtimeMs, indexBefore, 'the user\'s index was not written');
@@ -243,6 +247,7 @@ suite('vcs engine — headTree on a real repository (no network)', () => {
     assert.deepStrictEqual(a.nodes, b.nodes, 'every function of the full checkout, and no other');
     assert.deepStrictEqual(a.edges, b.edges, 'every call edge of the full checkout, and no other');
     assert.ok(a.edges.some(e => e.includes('src/util.ts::helper') && e.includes('::extra')), 'the head\'s new call is there');
+    assert.ok(a.edges.some(e => e.includes('src/entry.mts::entry') && e.includes('src/loader.cts::load')), 'the copied tree resolves the .cjs import');
     assert.strictEqual(a.nodes.some(n => n.startsWith('build/gen.ts')), b.nodes.some(n => n.startsWith('build/gen.ts')), 'a standalone analyzer walk treats build/ the same on both sides');
   });
 
@@ -344,7 +349,7 @@ suite('vcs engine — headTree on a real repository (no network)', () => {
     assert.deepStrictEqual(listTrees(storage), [], 'nothing counts against the budget');
     assert.strictEqual(fs.readdirSync(path.dirname(dir)).filter(n => n.startsWith('.index-')).length, 0);
     const whole = await materializeCommit(deps, sha);
-    assert.deepStrictEqual([whole.reused, whole.files], [false, 8], 'made again, from scratch');
+    assert.deepStrictEqual([whole.reused, whole.files], [false, 10], 'made again, from scratch');
   });
 
   test('a git failure mid-copy is cleaned up the same way and named', async () => {
@@ -372,7 +377,7 @@ suite('vcs engine — headTree on a real repository (no network)', () => {
     const analyzer = async (dir: string) => { seen.push(dir); return { nodes: [{ id: 'x', name: 'x', file: path.join(dir, 'src', 'app.ts'), line: 1 }], edges: [] }; };
     const analyzed = await analyzeTreeCached(tree.dir, analyzer, sha);
     assert.deepStrictEqual([seen, analyzed.cached], [[tree.dir], false]);
-    assert.deepStrictEqual([analyzed.root, analyzed.sha, analyzed.tree.totalFiles, analyzed.graph.nodes.length], [tree.dir, sha, 8, 1],
+    assert.deepStrictEqual([analyzed.root, analyzed.sha, analyzed.tree.totalFiles, analyzed.graph.nodes.length], [tree.dir, sha, 10, 1],
       'the structure tree of the copy counts tracked build/ output, as a checkout\'s would');
     const again = await analyzeTreeCached(tree.dir, analyzer, sha);
     assert.deepStrictEqual([seen.length, again.cached, again.graph.nodes.length], [1, true, 1], 'the second time is a read');

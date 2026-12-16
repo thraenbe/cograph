@@ -74,7 +74,11 @@ suite('structureScanner', () => {
     write('g.cpp');
     write('h.hpp');
     write('i.c');
+    write('j.mts');
+    write('k.cts');
     write('types.d.ts');   // excluded (declaration file)
+    write('types.d.mts');
+    write('types.d.cts');
     write('README.md');    // not source
     write('data.json');    // not source
 
@@ -91,10 +95,12 @@ suite('structureScanner', () => {
     assert.strictEqual(langByName['g.cpp'], 'cpp');
     assert.strictEqual(langByName['h.hpp'], 'cpp');
     assert.strictEqual(langByName['i.c'], 'c');
-    assert.ok(!('types.d.ts' in langByName), '.d.ts excluded');
+    assert.strictEqual(langByName['j.mts'], 'typescript');
+    assert.strictEqual(langByName['k.cts'], 'typescript');
+    for (const d of ['types.d.ts', 'types.d.mts', 'types.d.cts']) { assert.ok(!(d in langByName), `${d} excluded`); }
     assert.ok(!('README.md' in langByName), 'non-source excluded');
     assert.ok(!('data.json' in langByName), 'json excluded');
-    assert.strictEqual(tree.totalFiles, 9);
+    assert.strictEqual(tree.totalFiles, 11);
   });
 
   test('skips node_modules, build dirs, and dot-directories', () => {

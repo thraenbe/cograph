@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **`.mts` and `.cts` files** are analyzed as TypeScript, like `.ts`: in the graph, the file view, the
+  colours and on save. Declaration files (`.d.mts`, `.d.cts`) stay out, like `.d.ts`. The first start
+  after the update analyses the workspace once more.
 - **Open in browser.** A button in the graph panel (and **CoGraph: Open in Browser**) opens the
   graph in your default browser, served by the extension on `127.0.0.1` with a random token. The
   tab mirrors the panel: same graph, scope and colours, live, with expand, hover card, navigate,

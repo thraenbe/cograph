@@ -15,8 +15,9 @@ import type { StructureTree } from './structureScanner';
  * workspace once instead of mixing old and new edges file by file. 2: constructor edges (TS/JS/C++),
  * endLine / startLine and owned ranges, no by-name edge for a parameter or local value call, and
  * main 1.4.4's Java type resolver (whose 1.4.4 caches still held the by-name Java edges).
+ * 3: .mts/.cts files, whose functions unchanged .ts files call.
  */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 const CACHE_DIR = '.cograph';
 const CACHE_FILE = 'graph-cache.json';
 
